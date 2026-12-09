@@ -1,8 +1,8 @@
 # Stage: Maven build (composite action, steps in the caller's job)
-# A composite action, not a reusable workflow: the steps after it (coverage gate, the repo's own steps) need the
-# same workspace (target/, ~/.m2). Sets up JDK 25 with the Maven cache, runs ./mvnw -B verify (the repo's own
-# command, so it runs locally the same), scans the dependencies with Trivy from the filled ~/.m2, and uploads the
-# jar for the Image stage.
+# A composite action, not a reusable workflow: the steps after it (dependency scan, coverage gate, the repo's own
+# steps) need the same workspace (target/, ~/.m2). Sets up JDK 25 with the Maven cache, runs ./mvnw -B verify (the
+# repo's own command, so it runs locally the same), and uploads the jar for the Image stage. The dependency scan is
+# the Dependency scan action's job.
 #
 # Used as a step:
 #   - uses: esistegalaber/build-bruh-workflows/.github/actions/maven-build@<sha> # vX.Y.Z
@@ -11,7 +11,7 @@
 #       version: ${{ inputs.version }}
 #       artifact: app-jar
 name: Maven build
-description: JDK 25, ./mvnw -B verify, Trivy fs on the dependencies, upload the jar
+description: JDK 25, ./mvnw -B verify, upload the jar
 
 inputs:
   packages-token:
@@ -40,18 +40,6 @@ runs:
         DSL_PACKAGES_TOKEN: ${{ inputs.packages-token }}
         VERSION: ${{ inputs.version }}
       run: ./mvnw -B verify ${VERSION:+-Drevision=$VERSION}
-    - name: Scan the dependencies with Trivy
-      uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-      with:
-        scan-type: fs
-        scan-ref: .
-        scanners: vuln
-        skip-dirs: target
-        # TODO the second place Trivy's version is set (the Image stage has the other); see the README
-        version: v0.76.2
-        severity: HIGH,CRITICAL
-        ignore-unfixed: true
-        exit-code: '1'
     - name: Upload the jar
       if: ${{ inputs.artifact != '' }}
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

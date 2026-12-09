@@ -1,7 +1,7 @@
 # Stage: Image (reusable workflow, one job)
 # Build once, promote: packs the artifact an earlier job of the same run built and tested (downloaded by name),
-# compiles nothing. Then scans it, checks it, smoke-tests it with the calling repo's own script, and only then,
-# when publish is true, pushes exactly that image (retagged, not rebuilt).
+# compiles nothing. Then scans it, checks it (non-root, licence label), and only then, when publish is true,
+# pushes exactly that image (retagged, not rebuilt). No smoke test: that moves to the acceptance tests.
 #
 # The caller decides when this runs (release tags, hand-started main runs) and lists every check job in needs.
 # Publishing needs packages: write, which the calling job must grant: a called workflow can't get more
@@ -16,7 +16,6 @@
 #       artifact: app-jar
 #       artifact-path: target
 #       description: "Build Bruh REST API: builds, build sets, servers and deployments"
-#       smoke-script: ci/smoke.sh
 #       publish: true
 name: Image
 
@@ -39,10 +38,6 @@ on:
         description: OCI licence label, checked on the built image
         type: string
         default: AGPL-3.0-only
-      smoke-script:
-        description: The calling repo's smoke test, run as <script> <image>; runs locally the same way
-        type: string
-        required: true
       publish:
         description: Push the image to GHCR after every check passed
         type: boolean
@@ -62,7 +57,7 @@ jobs:
       contents: read
       packages: write
     steps:
-      # The calling repo: its Dockerfile, .dockerignore and smoke script
+      # The calling repo: its Dockerfile and .dockerignore
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -114,10 +109,6 @@ jobs:
         run: |
           actual=$(docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.licenses" }}' "$LOCAL_TAG")
           [ "$actual" = "$LICENCE" ] || { echo "::error::The licence label is '$actual', not $LICENCE"; exit 1; }
-      - name: Smoke test
-        env:
-          SMOKE_SCRIPT: ${{ inputs.smoke-script }}
-        run: '"./$SMOKE_SCRIPT" "$LOCAL_TAG"'
       - name: Log in to GHCR
         if: ${{ inputs.publish }}
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0

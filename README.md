@@ -9,16 +9,18 @@ Background: [Build every repo's CI from one catalogue of shared, versioned stage
 
 ## Stage catalogue
 
-**Draft:** a first skeleton to show the shape. Nothing calls it yet, and nothing is released.
+| Stage | Kind | File | Used by |
+|---|---|---|---|
+| [Maven build](#maven-build) | composite action | `.github/actions/maven-build` | API, MCP, DSL |
+| [Dependency scan](#dependency-scan) | composite action | `.github/actions/dependency-scan` | API, UI, MCP, DSL, CLI |
+| [Coverage gate](#coverage-gate) | composite action | `.github/actions/coverage-gate` | API, UI, MCP, DSL, CLI |
+| [Security](#security) | reusable workflow | `.github/workflows/security.yml` | API, UI, MCP, DSL, CLI |
+| [Image](#image) | reusable workflow | `.github/workflows/image.yml` | API, UI, MCP |
+| [Image cleanup](#image-cleanup) | reusable workflow | `.github/workflows/image-cleanup.yml` | API, UI, MCP |
+| [Workflow lint](#workflow-lint) | reusable workflow | `.github/workflows/workflow-lint.yml` | API, UI, MCP, DSL, CLI, this repo |
 
-| Stage | Kind | File | What it does | Inputs | Used by |
-|---|---|---|---|---|---|
-| Maven build | composite action | `.github/actions/maven-build` | JDK 25, `./mvnw -B verify`, Trivy `fs` on `~/.m2`, uploads the jar | `packages-token`, `version`, `artifact` | API, MCP, DSL (planned) |
-| Coverage gate | composite action | `.github/actions/coverage-gate` | diff-cover on the changed lines of the run's range | `report`, `src-roots`, `fail-under` | API, UI (planned) |
-| Security | reusable workflow | `.github/workflows/security.yml` | Semgrep on the production code, gitleaks on the run's commits | `semgrep-config`, `semgrep-paths`, `semgrep-excludes` | all (planned) |
-| Image | reusable workflow | `.github/workflows/image.yml` | packs the tested artifact, Trivy, non-root and licence checks, the repo's smoke script, publishes to GHCR | `artifact`, `artifact-path`, `description`, `licence`, `smoke-script`, `publish` | API, UI, MCP (planned) |
-| Image cleanup | reusable workflow | `.github/workflows/image-cleanup.yml` | prunes untagged and old `sha-<7>` images | `package`, `keep` | API, UI (planned) |
-| Workflow lint | reusable workflow | `.github/workflows/workflow-lint.yml` | actionlint and zizmor on the caller's workflows and actions | none | all, and this repo (`ci.yml`) |
+"Used by" is the plan; a repo is listed once it has moved. In the snippets, `<sha>` is the release's full commit SHA and
+`vX.Y.Z` its version (see "Moving to a new version").
 
 ### Two kinds of stage
 
@@ -27,31 +29,185 @@ Background: [Build every repo's CI from one catalogue of shared, versioned stage
   The job's permissions can't exceed what the calling job grants.
 - **Composite action** (`runs: using: composite`): steps inside the caller's job. The caller writes
   `uses: owner/repo/.github/actions/x@ref` on a *step*. Good for steps that share the job's workspace with what
-  comes before or after them (the build, then the coverage gate, then the repo's own steps). Secrets aren't
-  visible to it; they come in as inputs.
+  comes before or after them (the build, then the scan and the coverage gate, then the repo's own steps). Secrets
+  aren't visible to it; they come in as inputs.
 
-### How a project repo uses them
+### Maven build
 
-`examples/build-bruh-api/` shows build-bruh-api on the catalogue (not run here):
+JDK 25 with the Maven cache, `./mvnw -B verify`, and optionally the jar uploaded for the Image stage. No scan: that
+is the Dependency scan.
 
-- **`check.yml`**: PRs and pushes. A `build` job made of the Maven build and coverage gate actions plus the
-  repo's own steps (the API docs), and the `security` and `workflow-lint` stages as jobs. It is also
-  `workflow_call`able.
-- **`release.yml`**: release tags and hand-started `main` runs. Calls `check.yml` first, then the Image stage with
-  `needs: check`: the image packs the jar that check built and tested, only after every check passed. Only this
-  workflow holds `packages: write`.
-- **`Dockerfile`**: build once, promote. It packs `target/*.jar` and compiles nothing, so one Dockerfile serves CI
-  and `./mvnw package && docker build .` locally.
+| Input | Meaning |
+|---|---|
+| `packages-token` | Token that reads GitHub Packages; empty when the repo needs none (default `''`) |
+| `version` | Release version `X.Y.Z`, passed as `-Drevision`; empty keeps the pom's |
+| `artifact` | Name to upload `target/*.jar` under, retention one day; empty uploads nothing |
 
-### Still open in the draft
+```yaml
+- uses: esistegalaber/build-bruh-workflows/.github/actions/maven-build@<sha> # vX.Y.Z
+  with:
+    packages-token: ${{ secrets.DSL_PACKAGES_TOKEN }}
+    version: ${{ inputs.version }}
+    artifact: app-jar
+```
 
-- **Pinning:** the examples use `@main`; the real callers pin a release's full commit SHA with the version as a
-  comment.
-- **Trivy's version is set twice** (the Image stage and the Maven build action). A reusable workflow can't read a
-  file from this repo without checking it out at its own ref, so "one place" needs a way to do that, or Trivy
-  `fs` moves into one stage.
-- **The smoke test moves into each repo** (`ci/smoke.sh <image>`) so it runs locally too; today it is inline YAML.
-- **Node and Go builds** stay local to the UI and the CLI until a second repo shares them.
+### Dependency scan
+
+Trivy `fs` on the dependencies, HIGH and CRITICAL findings that have a fix. A finding fails the run. Put it after the
+build, so it sees what the build filled in (Maven: `~/.m2`).
+
+| Input | Meaning |
+|---|---|
+| `scan-ref` | Path to scan (default `.`) |
+| `skip-dirs` | Directories to leave out, comma-separated (default none) |
+
+```yaml
+- uses: esistegalaber/build-bruh-workflows/.github/actions/dependency-scan@<sha> # vX.Y.Z
+  with:
+    skip-dirs: target
+```
+
+### Coverage gate
+
+diff-cover on the changed lines of the run's range (a push's before..after, `origin/main` on a new branch, a PR's
+base..head). Fails under the threshold; the report goes to the run's summary. Needs the whole history (checkout with
+`fetch-depth: 0`). Skipped on tags and hand-started runs.
+
+| Input | Meaning |
+|---|---|
+| `report` | Coverage report (JaCoCo XML, Cobertura or LCOV), required |
+| `src-roots` | Source roots, space-separated, required |
+| `fail-under` | Minimum changed-line coverage in percent (default `80`) |
+
+```yaml
+- uses: esistegalaber/build-bruh-workflows/.github/actions/coverage-gate@<sha> # vX.Y.Z
+  with:
+    report: target/site/jacoco/jacoco.xml
+    src-roots: src/main/java
+```
+
+### Security
+
+Semgrep on the production code, gitleaks on the commits the run covers (the checkout on tags and hand-started
+runs). Each step runs even when an earlier one failed. Suppressions go into the calling repo's `.semgrepignore` and
+`.gitleaksignore`.
+
+| Input | Meaning |
+|---|---|
+| `semgrep-config` | Semgrep rule sets, space-separated, required (e.g. `p/default p/java`) |
+| `semgrep-paths` | Paths to scan, space-separated, required (the production code only) |
+| `semgrep-excludes` | Glob patterns to leave out, space-separated (default none) |
+
+```yaml
+security:
+  permissions:
+    contents: read
+  uses: esistegalaber/build-bruh-workflows/.github/workflows/security.yml@<sha> # vX.Y.Z
+  with:
+    semgrep-config: p/default p/java
+    semgrep-paths: src/main
+```
+
+### Image
+
+Build once, promote: downloads the artifact an earlier job of the run built and tested, builds the image from the
+repo's Dockerfile (which packs the artifact and compiles nothing), scans it with Trivy, checks that it doesn't run as
+root and carries the licence label, and pushes it only with `publish: true`. No smoke test. The caller decides when
+it runs and lists every check job in `needs`, so an image is built only after every check passed. Publishing needs
+`packages: write`, which the calling job must grant.
+
+| Input | Meaning |
+|---|---|
+| `artifact` | Name of the workflow artifact that holds the tested build output, required |
+| `artifact-path` | Where the Dockerfile expects it in the checkout (e.g. `target`, `dist`), required |
+| `description` | OCI description label, required |
+| `licence` | OCI licence label, checked on the built image (default `AGPL-3.0-only`) |
+| `publish` | Push to GHCR (default `false`) |
+
+```yaml
+image:
+  needs: [ check ]
+  permissions:
+    contents: read
+    packages: write
+  uses: esistegalaber/build-bruh-workflows/.github/workflows/image.yml@<sha> # vX.Y.Z
+  with:
+    artifact: app-jar
+    artifact-path: target
+    description: "Build Bruh REST API: builds, build sets, servers and deployments"
+    publish: true
+```
+
+### Image cleanup
+
+Deletes untagged images and all but the newest `sha-<7>` images of `main`; release tags, `main` and `latest` stay.
+
+| Input | Meaning |
+|---|---|
+| `package` | The GHCR package (the repo name), required |
+| `keep` | How many `sha-<7>` images to keep (default `20`) |
+
+```yaml
+cleanup:
+  permissions:
+    packages: write
+  uses: esistegalaber/build-bruh-workflows/.github/workflows/image-cleanup.yml@<sha> # vX.Y.Z
+  with:
+    package: build-bruh-api
+```
+
+### Workflow lint
+
+actionlint (syntax, expressions, shellcheck on `run:` scripts) and zizmor (template injection, over-broad
+permissions, credentials left in checkouts) on the caller's workflows and actions. A finding fails the run. No inputs.
+
+```yaml
+workflow-lint:
+  permissions:
+    contents: read
+  uses: esistegalaber/build-bruh-workflows/.github/workflows/workflow-lint.yml@<sha> # vX.Y.Z
+```
+
+### A full project repo
+
+A repo's CI is a `check.yml` (PRs and pushes to `main`, also `workflow_call`) and, where it publishes, a
+`release.yml` (`vX.Y.Z` tags, hand-started runs on `main`) that calls `check.yml` and then the Image stage. Only
+`release.yml` holds `packages: write`. The full reference, once moved: build-bruh-api's `check.yml` and
+`release.yml`.
+
+## Tool versions
+
+Trivy, gitleaks, Semgrep, actionlint, zizmor and diff-cover aren't bumped by Dependabot, so each is set where it is
+used here, and no project repo sets one. `scripts/check-versions.sh` (no arguments, also run by `ci.yml`) fails,
+naming the files, when a tool has more than one distinct version or when its pattern finds none. Bump a tool in every
+place the script lists; a new tool or a renamed variable needs a new or changed pattern in the script.
+
+## Moving to a new version
+
+A project repo references a stage by a release's full commit SHA with the version as a comment:
+`uses: esistegalaber/build-bruh-workflows/.github/workflows/image.yml@<sha> # vX.Y.Z`.
+
+- **Dependabot:** the repo's `github-actions` updates open a PR that bumps the SHA and the comment. This repo is private,
+  and whether Dependabot may read it from the other repos isn't documented clearly; the first project repo to move
+  checks it.
+- **By hand:** take the SHA of the release's tag (`gh api repos/esistegalaber/build-bruh-workflows/commits/vX.Y.Z --jq .sha`),
+  replace the SHA and the `# vX.Y.Z` comment in every `uses:` line of this repo, read the release notes for changed
+  inputs, and push a bump commit or a PR.
+
+This repo's own Dependabot (`.github/dependabot.yml`, weekly) bumps the actions the stages use, in the workflows and
+in `.github/actions/*`.
+
+## Releasing
+
+A tag `vX.Y.Z` on `main`, made as a GitHub release, once `ci.yml` is green on `main`:
+
+```bash
+gh release create vX.Y.Z --generate-notes -R esistegalaber/build-bruh-workflows
+```
+
+- **Notes:** name each stage that changed (edit the generated notes).
+- **Version:** while 0.x, a change that breaks a stage's inputs (a renamed or removed input, a new required one)
+  bumps the minor, anything else the patch. From 1.0 it is semver.
 
 ## Access
 

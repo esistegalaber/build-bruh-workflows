@@ -1,0 +1,13 @@
+# Bumps the pinned actions (SHA plus a version comment) in the workflows and in the composite actions.
+# directory: / covers only .github/workflows and a root action.yml, so the actions' folders are listed too.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/*
+    schedule:
+      interval: weekly
+    # A new release waits a week before it is proposed (zizmor's dependabot-cooldown)
+    cooldown:
+      default-days: 7

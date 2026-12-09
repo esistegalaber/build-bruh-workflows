@@ -1,5 +1,5 @@
 # This repo's own CI: lints its workflows and actions with its own Workflow lint stage, called by local path
-# (so a change to the stage is tested by the same push).
+# (so a change to the stage is tested by the same push), and checks that each tool has one version.
 name: CI
 
 on:
@@ -18,3 +18,16 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/workflow-lint.yml
+
+  # Tool versions Dependabot doesn't manage (Trivy, gitleaks, Semgrep, actionlint, zizmor, diff-cover) are set
+  # where they are used; two copies of one tool must not differ. Runs locally the same: scripts/check-versions.sh
+  check-versions:
+    name: Check tool versions
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/check-versions.sh

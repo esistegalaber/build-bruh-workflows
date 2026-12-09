@@ -1,0 +1,34 @@
+# Stage: Dependency scan (composite action, a step in the caller's job)
+# Trivy `fs` on the repo's dependencies: HIGH and CRITICAL findings that have a fix fail the run. A step after the
+# build, so it sees what the build filled in (Maven: ~/.m2, which resolves transitive dependencies). Trivy's
+# version is set here and in the Image stage; scripts/check-versions.sh fails when the two differ.
+#
+# Used as a step:
+#   - uses: esistegalaber/build-bruh-workflows/.github/actions/dependency-scan@<sha> # vX.Y.Z
+#     with:
+#       skip-dirs: target
+name: Dependency scan
+description: Trivy fs on the dependencies, HIGH and CRITICAL, fixable only, fails the run
+
+inputs:
+  scan-ref:
+    description: Path to scan
+    default: '.'
+  skip-dirs:
+    description: Directories to leave out, comma-separated (e.g. target, node_modules)
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Scan the dependencies with Trivy
+      uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+      with:
+        scan-type: fs
+        scan-ref: ${{ inputs.scan-ref }}
+        scanners: vuln
+        skip-dirs: ${{ inputs.skip-dirs }}
+        version: v0.76.2
+        severity: HIGH,CRITICAL
+        ignore-unfixed: true
+        exit-code: '1'

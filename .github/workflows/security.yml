@@ -1,8 +1,8 @@
 # Stage: Security (reusable workflow, one job)
 # Semgrep on the production code and gitleaks on the commits the run covers. Each step runs even when an earlier
 # one failed, so a run shows every finding. Suppressions go into the calling repo's ignore files (.semgrepignore,
-# .gitleaksignore). The dependency scan (Trivy fs) isn't here: for Maven it needs ~/.m2 from the build, so it runs
-# in the build job (see the maven-build action).
+# .gitleaksignore). The dependency scan (Trivy fs) isn't here: for Maven it needs ~/.m2 from the build, so it is a
+# step in the build job (see the dependency-scan action).
 #
 # Called as:
 #   security:
