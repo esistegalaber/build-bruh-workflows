@@ -186,10 +186,37 @@ place the script lists; a new tool or a renamed variable needs a new or changed 
 A project repo references a stage by a release's full commit SHA with the version as a comment:
 `uses: esistegalaber/build-bruh-workflows/.github/workflows/image.yml@<sha> # vX.Y.Z`.
 
-- **Dependabot:** the repo's `github-actions` updates open a PR that bumps the SHA and the comment. This repo is private,
-  and whether Dependabot may read it from the other repos isn't documented clearly; the first project repo to move
-  checks it.
-- **By hand:** take the SHA of the release's tag (`gh api repos/esistegalaber/build-bruh-workflows/commits/vX.Y.Z --jq .sha`),
+- **Dependabot:** the repo's `github-actions` updates open a PR that bumps the SHA and the comment. This repo is private
+  and Dependabot can't read it through the Actions access setting: without a token its `github_actions` run fails with
+  "Failed to request additional scope: 403 … Either the repo doesn't exist, or Dependabot doesn't have access to it" and
+  bumps nothing. Each calling repo gives it a token:
+  1. Create a fine-grained personal access token with resource owner `esistegalaber`, repository access only
+     `build-bruh-workflows`, and the permission Contents: read-only.
+  2. Store it in each calling repo as a **Dependabot** secret (not an Actions secret):
+     `gh secret set BUILD_BRUH_WORKFLOWS_TOKEN --app dependabot -R esistegalaber/<repo>`.
+  3. Add a `git` registry to the repo's `.github/dependabot.yml` and name it on the `github-actions` entry:
+
+     ```yaml
+     registries:
+       github-workflows:
+         type: git
+         url: https://github.com
+         username: x-access-token
+         password: ${{secrets.BUILD_BRUH_WORKFLOWS_TOKEN}}
+
+     updates:
+       - package-ecosystem: github-actions
+         directory: /
+         registries:
+           - github-workflows
+         schedule:
+           interval: weekly
+     ```
+
+  4. **Renewing:** when the token expires the run fails the same way. Create a new token with the same scope and replace
+     the secret in **every** calling repo, then trigger the run (Insights → Dependency graph → Dependabot → Check for
+     updates).
+- **By hand (the fallback, also while a token is missing or expired):** take the SHA of the release's tag (`gh api repos/esistegalaber/build-bruh-workflows/commits/vX.Y.Z --jq .sha`),
   replace the SHA and the `# vX.Y.Z` comment in every `uses:` line of this repo, read the release notes for changed
   inputs, and push a bump commit or a PR.
 
