@@ -1,0 +1,55 @@
+# Stage: Coverage gate (composite action, a step after the tests in the caller's job)
+# Fails when under the threshold of the changed lines is covered. The changed lines are those of the range the
+# run covers: a push's before..after, origin/main on a new branch or when before is all zeros (or unknown), a PR's
+# base..head. Needs the whole history (checkout with fetch-depth: 0). Skipped on tags and hand-started runs.
+# The report goes to the run's summary page, pass or fail.
+#
+# Used as a step:
+#   - uses: esistegalaber/build-bruh-workflows/.github/actions/coverage-gate@<sha> # vX.Y.Z
+#     with:
+#       report: target/site/jacoco/jacoco.xml
+#       src-roots: src/main/java
+name: Coverage gate
+description: diff-cover on the changed lines of the run's range
+
+inputs:
+  report:
+    description: Coverage report (JaCoCo XML, Cobertura or LCOV)
+    required: true
+  src-roots:
+    description: Source roots, space-separated
+    required: true
+  fail-under:
+    description: Minimum changed-line coverage in percent
+    default: '80'
+
+runs:
+  using: composite
+  steps:
+    - name: Check the coverage of the changed lines
+      if: ${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/')) || github.event_name == 'pull_request' }}
+      shell: bash
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+        BEFORE: ${{ github.event.before }}
+        PR_BASE: ${{ github.event.pull_request.base.sha }}
+        REPORT: ${{ inputs.report }}
+        SRC_ROOTS: ${{ inputs.src-roots }}
+        FAIL_UNDER: ${{ inputs.fail-under }}
+        DIFF_COVER_VERSION: 12.0.0
+      run: |
+        if [ "$EVENT_NAME" = pull_request ]; then
+          ref="$PR_BASE"
+        elif [[ "$BEFORE" =~ ^0+$ ]] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+          ref=origin/main
+        else
+          ref="$BEFORE"
+        fi
+        echo "Comparing with $ref"
+        status=0
+        # shellcheck disable=SC2086 # SRC_ROOTS is a space-separated list on purpose
+        pipx run --spec "diff-cover==$DIFF_COVER_VERSION" diff-cover "$REPORT" \
+          --src-roots $SRC_ROOTS --compare-branch "$ref" --fail-under "$FAIL_UNDER" \
+          --format "markdown:$RUNNER_TEMP/diff-cover.md" || status=$?
+        if [ -f "$RUNNER_TEMP/diff-cover.md" ]; then cat "$RUNNER_TEMP/diff-cover.md" >> "$GITHUB_STEP_SUMMARY"; fi
+        exit "$status"

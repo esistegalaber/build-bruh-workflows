@@ -1,0 +1,44 @@
+# EXAMPLE, not run here: how build-bruh-api's .github/workflows/release.yml would look on the catalogue.
+# Release workflow: release tags vX.Y.Z and hand-started runs on main. Runs the whole check workflow first; the
+# Image stage needs it, so an image is built only after every check (security included) passed, and it packs the
+# jar that check built and tested. Only this workflow holds packages: write.
+name: Release
+
+on:
+  push:
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions: {}
+
+# Runs on main queue, so the main image always ends on the newest commit
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    # Hand-started runs publish only from main
+    if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/check.yml
+    with:
+      # vX.Y.Z → X.Y.Z on a tag, empty (the pom's 1.0-SNAPSHOT) on main
+      version: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
+    secrets:
+      DSL_PACKAGES_TOKEN: ${{ secrets.DSL_PACKAGES_TOKEN }}
+
+  image:
+    needs: check
+    permissions:
+      contents: read
+      packages: write
+    uses: esistegalaber/build-bruh-workflows/.github/workflows/image.yml@main
+    with:
+      artifact: app-jar
+      artifact-path: target
+      description: "Build Bruh REST API: builds, build sets, servers and deployments"
+      # The smoke test moves out of the workflow into the repo, so it runs locally too: ci/smoke.sh <image>
+      smoke-script: ci/smoke.sh
+      publish: true

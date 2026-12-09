@@ -1,0 +1,30 @@
+# Stage: Workflow lint (reusable workflow, one job)
+# actionlint (syntax, expressions, shellcheck on run: scripts) and zizmor (security: template injection,
+# over-broad permissions, credentials left in checkouts) on the calling repo's workflows and actions.
+# Any finding fails the run. This repo lints itself with it too (ci.yml).
+name: Workflow lint
+
+on:
+  workflow_call:
+
+permissions: {}
+
+env:
+  ACTIONLINT_IMAGE: rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+  ZIZMOR_IMAGE: ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516
+
+jobs:
+  lint:
+    name: Workflow lint
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: actionlint
+        run: docker run --rm -v "$PWD:/repo" -w /repo "$ACTIONLINT_IMAGE" -color
+      - name: zizmor
+        if: ${{ !cancelled() }}
+        run: docker run --rm -v "$PWD:/repo" -w /repo "$ZIZMOR_IMAGE" --offline .

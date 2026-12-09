@@ -1,0 +1,40 @@
+# Stage: Image cleanup (reusable workflow, one job)
+# Deletes untagged images and all but the newest sha-<7> images of main. Release tags (X.Y.Z, X.Y, latest) and
+# main are never deleted.
+#
+# Called from the project repo's weekly schedule as:
+#   cleanup:
+#     permissions: { packages: write }
+#     uses: esistegalaber/build-bruh-workflows/.github/workflows/image-cleanup.yml@<sha> # vX.Y.Z
+#     with:
+#       package: build-bruh-api
+name: Image cleanup
+
+on:
+  workflow_call:
+    inputs:
+      package:
+        description: The GHCR package (the repo name)
+        type: string
+        required: true
+      keep:
+        description: How many sha-<7> images of main to keep
+        type: number
+        default: 20
+
+permissions: {}
+
+jobs:
+  prune:
+    name: Prune old images
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    steps:
+      - uses: dataaxiom/ghcr-cleanup-action@ac45a8c04b1eb4b27974ca79a0a74f344c93664b # v1.3.0
+        with:
+          package: ${{ inputs.package }}
+          delete-tags: sha-*
+          keep-n-tagged: ${{ inputs.keep }}
+          exclude-tags: main,latest
+          delete-untagged: true

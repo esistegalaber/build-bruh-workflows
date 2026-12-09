@@ -1,0 +1,96 @@
+# Stage: Security (reusable workflow, one job)
+# Semgrep on the production code and gitleaks on the commits the run covers. Each step runs even when an earlier
+# one failed, so a run shows every finding. Suppressions go into the calling repo's ignore files (.semgrepignore,
+# .gitleaksignore). The dependency scan (Trivy fs) isn't here: for Maven it needs ~/.m2 from the build, so it runs
+# in the build job (see the maven-build action).
+#
+# Called as:
+#   security:
+#     uses: esistegalaber/build-bruh-workflows/.github/workflows/security.yml@<sha> # vX.Y.Z
+#     with:
+#       semgrep-config: p/default p/java
+#       semgrep-paths: src/main
+name: Security
+
+on:
+  workflow_call:
+    inputs:
+      semgrep-config:
+        description: Semgrep rule sets, space-separated (e.g. "p/default p/java")
+        type: string
+        required: true
+      semgrep-paths:
+        description: Paths to scan, space-separated (the production code only)
+        type: string
+        required: true
+      semgrep-excludes:
+        description: Glob patterns to leave out, space-separated (e.g. "*.spec.ts src/testing")
+        type: string
+        default: ''
+
+permissions: {}
+
+# Tool versions Dependabot doesn't manage, set once here
+env:
+  SEMGREP_IMAGE: semgrep/semgrep:1.188.0@sha256:6b9720fe4840fd9469f9189ce61a8cfa5ff6200c786e7ef5a822c3ec58f880c8
+  GITLEAKS_VERSION: 8.30.1
+  GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+
+jobs:
+  security:
+    name: Security
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      # The calling repo (github.repository is the caller's in a reusable workflow), whole history for gitleaks
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan the code with Semgrep
+        env:
+          CONFIGS: ${{ inputs.semgrep-config }}
+          PATHS: ${{ inputs.semgrep-paths }}
+          EXCLUDES: ${{ inputs.semgrep-excludes }}
+        run: |
+          args=()
+          for c in $CONFIGS; do args+=(--config "$c"); done
+          for e in $EXCLUDES; do args+=(--exclude "$e"); done
+          # shellcheck disable=SC2086 # PATHS is a space-separated list on purpose
+          docker run --rm -v "$PWD:/src" -w /src "$SEMGREP_IMAGE" \
+            semgrep scan --metrics=off "${args[@]}" --error --severity ERROR $PATHS
+      # The range the run covers: a push's before..after, origin/main on a new branch or when before is all zeros
+      # (or unknown), a PR's base..head. Tag and hand-started runs scan the checkout. Any secret fails the run.
+      - name: Scan for secrets with gitleaks
+        if: ${{ !cancelled() }}
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/gitleaks.tar.gz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v$GITLEAKS_VERSION/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "$GITLEAKS_SHA256  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
+          if [ "$EVENT_NAME" = pull_request ]; then
+            range="$PR_BASE..$PR_HEAD"
+          elif [ "$EVENT_NAME" = push ] && [[ "$REF" == refs/heads/* ]]; then
+            if [[ "$BEFORE" =~ ^0+$ ]] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+              range="origin/main..$AFTER"
+            else
+              range="$BEFORE..$AFTER"
+            fi
+          else
+            range=""
+          fi
+          if [ -n "$range" ]; then
+            echo "Scanning the commits $range"
+            "$RUNNER_TEMP/gitleaks" git --no-banner --redact --verbose --log-opts="$range" .
+          else
+            echo "Scanning the checkout"
+            "$RUNNER_TEMP/gitleaks" dir --no-banner --redact --verbose .
+          fi
