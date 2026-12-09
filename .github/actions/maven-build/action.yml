@@ -1,14 +1,14 @@
 # Stage: Maven build (composite action, steps in the caller's job)
 # A composite action, not a reusable workflow: the steps after it (dependency scan, coverage gate, the repo's own
 # steps) need the same workspace (target/, ~/.m2). Sets up JDK 25 with the Maven cache, runs ./mvnw -B verify (the
-# repo's own command, so it runs locally the same), and uploads the jar for the Image stage. The dependency scan is
-# the Dependency scan action's job.
+# repo's own command, so it runs locally the same), and uploads the jar for the Image stage. On a tag run
+# (github.ref = refs/tags/vX.Y.Z, also when called through another workflow) it passes -Drevision=X.Y.Z, otherwise
+# the pom's version stays. The dependency scan is the Dependency scan action's job.
 #
 # Used as a step:
 #   - uses: esistegalaber/build-bruh-workflows/.github/actions/maven-build@<sha> # vX.Y.Z
 #     with:
 #       packages-token: ${{ secrets.DSL_PACKAGES_TOKEN }}
-#       version: ${{ inputs.version }}
 #       artifact: app-jar
 name: Maven build
 description: JDK 25, ./mvnw -B verify, upload the jar
@@ -16,9 +16,6 @@ description: JDK 25, ./mvnw -B verify, upload the jar
 inputs:
   packages-token:
     description: Token that reads GitHub Packages (build-bruh-dsl); empty when the repo needs none
-    default: ''
-  version:
-    description: Release version (X.Y.Z), passed as -Drevision; empty keeps the pom's
     default: ''
   artifact:
     description: Name to upload target/*.jar under; empty uploads nothing (a library, e.g. the DSL)
@@ -38,8 +35,13 @@ runs:
       shell: bash
       env:
         DSL_PACKAGES_TOKEN: ${{ inputs.packages-token }}
-        VERSION: ${{ inputs.version }}
-      run: ./mvnw -B verify ${VERSION:+-Drevision=$VERSION}
+        REF: ${{ github.ref }}
+      run: |
+        if [[ "$REF" == refs/tags/v* ]]; then
+          ./mvnw -B verify "-Drevision=${REF#refs/tags/v}"
+        else
+          ./mvnw -B verify
+        fi
     - name: Upload the jar
       if: ${{ inputs.artifact != '' }}
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

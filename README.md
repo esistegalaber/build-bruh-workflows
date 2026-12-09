@@ -34,20 +34,19 @@ Background: [Build every repo's CI from one catalogue of shared, versioned stage
 
 ### Maven build
 
-JDK 25 with the Maven cache, `./mvnw -B verify`, and optionally the jar uploaded for the Image stage. No scan: that
-is the Dependency scan.
+JDK 25 with the Maven cache, `./mvnw -B verify`, and optionally the jar uploaded for the Image stage. On a tag run
+(`github.ref` = `refs/tags/vX.Y.Z`, also when called through another workflow) the build gets `-Drevision=X.Y.Z`; on any
+other ref the pom's version stays. No scan: that is the Dependency scan.
 
 | Input | Meaning |
 |---|---|
 | `packages-token` | Token that reads GitHub Packages; empty when the repo needs none (default `''`) |
-| `version` | Release version `X.Y.Z`, passed as `-Drevision`; empty keeps the pom's |
 | `artifact` | Name to upload `target/*.jar` under, retention one day; empty uploads nothing |
 
 ```yaml
 - uses: esistegalaber/build-bruh-workflows/.github/actions/maven-build@<sha> # vX.Y.Z
   with:
     packages-token: ${{ secrets.DSL_PACKAGES_TOKEN }}
-    version: ${{ inputs.version }}
     artifact: app-jar
 ```
 
