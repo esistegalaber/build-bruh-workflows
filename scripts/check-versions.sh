@@ -15,6 +15,7 @@ patterns=(
   'semgrep|1|^[[:space:]]*SEMGREP_IMAGE:[[:space:]]*semgrep/semgrep:([^[:space:]]+)[[:space:]]*$'
   'actionlint|1|^[[:space:]]*ACTIONLINT_IMAGE:[[:space:]]*rhysd/actionlint:([^[:space:]]+)[[:space:]]*$'
   'zizmor|1|^[[:space:]]*ZIZMOR_IMAGE:[[:space:]]*ghcr.io/zizmorcore/zizmor:([^[:space:]]+)[[:space:]]*$'
+  'bruh|1|^[[:space:]]*BRUH_VERSION:[[:space:]]*([^[:space:]]+)[[:space:]]*$'
   'diff-cover|1|^[[:space:]]*DIFF_COVER_VERSION:[[:space:]]*([^[:space:]]+)[[:space:]]*$'
 )
 

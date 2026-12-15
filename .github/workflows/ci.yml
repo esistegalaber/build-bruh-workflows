@@ -1,5 +1,6 @@
 # This repo's own CI: lints its workflows and actions with its own Workflow lint stage, called by local path
-# (so a change to the stage is tested by the same push), and checks that each tool has one version.
+# (so a change to the stage is tested by the same push), checks that each tool has one version,
+# and proves that the Register build stage only warns when it can't register.
 name: CI
 
 on:
@@ -19,7 +20,37 @@ jobs:
       contents: read
     uses: ./.github/workflows/workflow-lint.yml
 
-  # Tool versions Dependabot doesn't manage (Trivy, gitleaks, Semgrep, actionlint, zizmor, diff-cover) are set
+  # Register build never fails its caller: without a token, and with a token but an API nothing listens at, the job
+  # ends green with a warning and an empty build-id. The success path needs a running API: the first real release
+  # run that calls the stage confirms it.
+  register-no-token:
+    permissions: {}
+    uses: ./.github/workflows/register-build.yml
+
+  register-unreachable:
+    permissions: {}
+    uses: ./.github/workflows/register-build.yml
+    with:
+      url: https://127.0.0.1:9
+    secrets:
+      BRUH_TOKEN: not-a-real-token
+
+  register-warns:
+    name: Register build only warns
+    needs: [ register-no-token, register-unreachable ]
+    runs-on: ubuntu-latest
+    permissions: {}
+    env:
+      NO_TOKEN_ID: ${{ needs.register-no-token.outputs.build-id }}
+      UNREACHABLE_ID: ${{ needs.register-unreachable.outputs.build-id }}
+    steps:
+      - run: |
+          if [ -n "$NO_TOKEN_ID" ] || [ -n "$UNREACHABLE_ID" ]; then
+            echo "::error::A failed registration returned a build-id ('$NO_TOKEN_ID', '$UNREACHABLE_ID')"
+            exit 1
+          fi
+
+  # Tool versions Dependabot doesn't manage (Trivy, gitleaks, Semgrep, actionlint, zizmor, diff-cover, bruh) are set
   # where they are used; two copies of one tool must not differ. Runs locally the same: scripts/check-versions.sh
   check-versions:
     name: Check tool versions

@@ -1,0 +1,135 @@
+# Stage: Register build (reusable workflow, one job)
+# Registers the calling run's build in Build Bruh with `bruh build register`, once the artifact is published.
+# Project = the calling repo's name, branch main (also on a tag run: a tag's ref name isn't a branch), build number =
+# the caller's run number, so build #42 in Build Bruh is run #42 on the Actions page. The data: git.sha, version
+# (X.Y.Z on a tag, sha-<7> otherwise), run, artifact (if given) and the caller's own lines, which win over the
+# stage's on the same key.
+#
+# Never fails its caller: no token, a failed download or checksum, a refused request, a bad configuration or an
+# unreachable API each end the job green with one ::warning:: and an empty build-id. A broken prod API must not
+# block the release that fixes it. bruh is pinned by version and SHA-256 here, downloaded anonymously from the
+# public build-bruh-releases; the token only ever lives in the step's env.
+#
+# Called as:
+#   register:
+#     needs: [ image ]
+#     uses: esistegalaber/build-bruh-workflows/.github/workflows/register-build.yml@<sha> # vX.Y.Z
+#     with:
+#       artifact: ghcr.io/esistegalaber/build-bruh-api:${{ github.ref_name }}
+#     secrets:
+#       BRUH_TOKEN: ${{ secrets.BRUH_TOKEN }}
+name: Register build
+
+on:
+  workflow_call:
+    inputs:
+      artifact:
+        description: Where to get the artifact, one string (image reference, release URL, package coordinates); no data key if empty
+        type: string
+        default: ''
+      data:
+        description: More build data, one key=value per line (a dot in the key nests); a key given here replaces the stage's
+        type: string
+        default: ''
+      url:
+        description: Root URL of the Build Bruh instance
+        type: string
+        default: https://api.build-bruh.org
+    secrets:
+      BRUH_TOKEN:
+        description: The Team token; without it the stage only warns
+        required: false
+    outputs:
+      build-id:
+        description: The id of the registered build; empty when nothing was registered
+        value: ${{ jobs.register.outputs.build-id }}
+
+permissions: {}
+
+# The bruh release to install, set once here (Dependabot doesn't manage it). bruh-linux-amd64 of bruh-v0.9.0.
+env:
+  BRUH_VERSION: 0.9.0
+  BRUH_SHA256: b69caf741712171eef49f2bb79aeb575a57bbcc95d5a1509f544fc08abfdae12
+
+jobs:
+  register:
+    name: Register build
+    runs-on: ubuntu-latest
+    permissions: {}
+    outputs:
+      build-id: ${{ steps.register.outputs.build-id }}
+    steps:
+      # No checkout: the stage needs no files. No set -e around the download and the call: each failure is one warning.
+      - name: Register the build in Build Bruh
+        id: register
+        env:
+          BRUH_TOKEN: ${{ secrets.BRUH_TOKEN }}
+          BRUH_URL: ${{ inputs.url }}
+          ARTIFACT: ${{ inputs.artifact }}
+          EXTRA_DATA: ${{ inputs.data }}
+          PROJECT: ${{ github.event.repository.name }}
+          RUN_NUMBER: ${{ github.run_number }}
+          GIT_SHA: ${{ github.sha }}
+          REF: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          # One warning, no build, a green job
+          warn() {
+            echo "::warning::Build Bruh: $1; no build was registered"
+            exit 0
+          }
+
+          if [ -z "$BRUH_TOKEN" ]; then
+            warn "no BRUH_TOKEN secret was passed to the stage"
+          fi
+
+          bin="$RUNNER_TEMP/bruh"
+          if ! curl -sSfL --retry 2 -o "$bin" \
+            "https://github.com/esistegalaber/build-bruh-releases/releases/download/bruh-v$BRUH_VERSION/bruh-linux-amd64"; then
+            warn "downloading bruh $BRUH_VERSION failed"
+          fi
+          if ! echo "$BRUH_SHA256  $bin" | sha256sum -c - > /dev/null; then
+            warn "the checksum of the downloaded bruh $BRUH_VERSION doesn't match"
+          fi
+          chmod +x "$bin"
+
+          if [[ "$REF" == refs/tags/v* ]]; then
+            version="${REF_NAME#v}"
+          else
+            version="sha-${GIT_SHA:0:7}"
+          fi
+
+          # One value per key: the caller's lines come last and replace the stage's (bruh refuses a key given twice)
+          declare -A data=()
+          add() { data["${1%%=*}"]="$1"; }
+          add "git.sha=$GIT_SHA"
+          add "version=$version"
+          add "run=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          if [ -n "$ARTIFACT" ]; then
+            add "artifact=$ARTIFACT"
+          fi
+          while IFS= read -r line || [ -n "$line" ]; do
+            line="${line%$'\r'}"
+            if [ -n "${line//[[:space:]]/}" ]; then
+              add "$line"
+            fi
+          done <<< "$EXTRA_DATA"
+          args=()
+          for key in "${!data[@]}"; do
+            args+=(--data "${data[$key]}")
+          done
+
+          # BRUH_TOKEN and BRUH_URL come from the environment, never from an argument
+          rc=0
+          id=$("$bin" build register --project "$PROJECT" --branch main --build-number "$RUN_NUMBER" "${args[@]}") || rc=$?
+          case "$rc" in
+            0) ;;
+            1) warn "the build was refused (exit code 1, see the message above)" ;;
+            2) warn "bruh is configured wrongly (exit code 2, see the message above)" ;;
+            3) warn "the API is unavailable (exit code 3, see the message above)" ;;
+            *) warn "bruh failed with exit code $rc" ;;
+          esac
+
+          id=$(printf '%s' "$id" | tr -d '[:space:]')
+          echo "Registered $PROJECT main #$RUN_NUMBER as build $id (version $version)"
+          echo "build-id=$id" >> "$GITHUB_OUTPUT"

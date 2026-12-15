@@ -17,6 +17,7 @@ Background: [Build every repo's CI from one catalogue of shared, versioned stage
 | [Security](#security) | reusable workflow | `.github/workflows/security.yml` | API, UI, MCP, DSL, CLI |
 | [Image](#image) | reusable workflow | `.github/workflows/image.yml` | API, UI, MCP |
 | [Image cleanup](#image-cleanup) | reusable workflow | `.github/workflows/image-cleanup.yml` | API, UI, MCP |
+| [Register build](#register-build) | reusable workflow | `.github/workflows/register-build.yml` | none yet |
 | [Workflow lint](#workflow-lint) | reusable workflow | `.github/workflows/workflow-lint.yml` | API, UI, MCP, DSL, CLI, this repo |
 
 "Used by" is the plan; a repo is listed once it has moved. In the snippets, `<sha>` is the release's full commit SHA and
@@ -155,6 +156,57 @@ cleanup:
     package: build-bruh-api
 ```
 
+### Register build
+
+Registers the run's build in Build Bruh (`bruh build register`) as its own job, once the artifact is published. The
+project is the calling repo's name, the branch `main` (also on a tag run: a tag isn't a branch) and the build number
+the caller's `github.run_number`, so build `#42` in Build Bruh is run `#42` on the Actions page. Numbers have gaps
+(a run that fails before registering uses its number); a re-run keeps its number, so if the first attempt registered, the
+re-run is refused and only warns.
+
+**It never fails its caller.** No token, a failed download or checksum, a refused request (`bruh` exit `1`), a bad
+configuration (`2`) or an unreachable API (`3`) each end the job green with one `::warning::` naming the cause, and
+`build-id` is empty. A broken prod API must not block the release that fixes it. `bruh` is pinned by version and
+SHA-256 in the stage's `env` and downloaded anonymously from build-bruh-releases; the token only lives in the step's
+environment and is never printed.
+
+| Input | Meaning |
+|---|---|
+| `artifact` | Where to get the artifact, one string: the image reference, the release URL or the package coordinates; no `artifact` key if empty (default `''`) |
+| `data` | More build data, one `key=value` per line (a dot in the key nests); a key given here replaces the stage's (default `''`) |
+| `url` | Root URL of the Build Bruh instance (default `https://api.build-bruh.org`) |
+
+| Secret | Meaning |
+|---|---|
+| `BRUH_TOKEN` | The Team token; not required, without it the stage only warns |
+
+| Output | Meaning |
+|---|---|
+| `build-id` | The id of the registered build; empty when nothing was registered |
+
+The build's data:
+
+| Key | Value | Written by |
+|---|---|---|
+| `git.sha` | the commit (`github.sha`) | the stage |
+| `version` | `X.Y.Z` on a `vX.Y.Z` tag (`-rc.N` kept), else `sha-<7>` | the stage |
+| `run` | the Actions run URL | the stage |
+| `artifact` | the `artifact` input, if not empty | the caller |
+| any other | the lines of the `data` input | the caller |
+
+`ci.yml` proves the failure paths on every push (no token, an unreachable API). The success path needs a running API
+and is confirmed by a real release run.
+
+```yaml
+register:
+  needs: [ image ]
+  uses: esistegalaber/build-bruh-workflows/.github/workflows/register-build.yml@<sha> # vX.Y.Z
+  with:
+    artifact: ghcr.io/esistegalaber/build-bruh-api:${{ github.ref_name }}
+  secrets:
+    BRUH_TOKEN: ${{ secrets.BRUH_TOKEN }}
+```
+
 ### Workflow lint
 
 actionlint (syntax, expressions, shellcheck on `run:` scripts) and zizmor (template injection, over-broad
@@ -176,7 +228,7 @@ A repo's CI is a `check.yml` (PRs and pushes to `main`, also `workflow_call`) an
 
 ## Tool versions
 
-Trivy, gitleaks, Semgrep, actionlint, zizmor and diff-cover aren't bumped by Dependabot, so each is set where it is
+Trivy, gitleaks, Semgrep, actionlint, zizmor, diff-cover and `bruh` (with its SHA-256) aren't bumped by Dependabot, so each is set where it is
 used here, and no project repo sets one. `scripts/check-versions.sh` (no arguments, also run by `ci.yml`) fails,
 naming the files, when a tool has more than one distinct version or when its pattern finds none. Bump a tool in every
 place the script lists; a new tool or a renamed variable needs a new or changed pattern in the script.
