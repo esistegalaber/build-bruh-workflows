@@ -8,17 +8,17 @@
 # Used as a step:
 #   - uses: esistegalaber/build-bruh-workflows/.github/actions/maven-build@<sha> # vX.Y.Z
 #     with:
-#       packages-token: ${{ secrets.DSL_PACKAGES_TOKEN }}
+#       packages-token: ${{ secrets.PACKAGES_TOKEN }}
 #       artifact: app-jar
 name: Maven build
 description: JDK 25, ./mvnw -B verify, upload the jar
 
 inputs:
   packages-token:
-    description: Token that reads GitHub Packages (build-bruh-dsl); empty when the repo needs none
+    description: Token that reads GitHub Packages; empty when the repo needs none
     default: ''
   artifact:
-    description: Name to upload target/*.jar under; empty uploads nothing (a library, e.g. the DSL)
+    description: Name to upload target/*.jar under; empty uploads nothing (e.g. a library)
     default: ''
 
 runs:
@@ -30,11 +30,11 @@ runs:
         distribution: temurin
         cache: maven
         server-id: github
-        server-password: DSL_PACKAGES_TOKEN
+        server-password: PACKAGES_TOKEN
     - name: Build
       shell: bash
       env:
-        DSL_PACKAGES_TOKEN: ${{ inputs.packages-token }}
+        PACKAGES_TOKEN: ${{ inputs.packages-token }}
         REF: ${{ github.ref }}
       run: |
         if [[ "$REF" == refs/tags/v* ]]; then

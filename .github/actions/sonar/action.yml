@@ -30,5 +30,5 @@ runs:
       env:
         SONAR_TOKEN: ${{ inputs.sonar-token }}
         GITHUB_TOKEN: ${{ github.token }}
-        DSL_PACKAGES_TOKEN: ${{ inputs.packages-token }}
+        PACKAGES_TOKEN: ${{ inputs.packages-token }}
       run: ./mvnw -B sonar:sonar
