@@ -139,6 +139,12 @@ root and carries the licence label, and pushes it only with `publish: true`. No 
 it runs and lists every check job in `needs`, so an image is built only after every check passed. Publishing needs
 `packages: write`, which the calling job must grant.
 
+**Published images are public**: they are pulled without a login. A package that is published for the first time is
+private, so it needs a one-time switch to public (Package settings → Change visibility → Public); that covers all its
+tags. With `publish: true`, the stage checks after the push that the first tag can be pulled without credentials
+(`docker buildx imagetools inspect` with an empty Docker config). If it can't, the run fails with an error that names
+the package and the fix. The push has happened, so the image isn't lost; the red run only flags the setting.
+
 | Input | Meaning |
 |---|---|
 | `artifact` | Name of the workflow artifact that holds the tested build output, required |
@@ -288,3 +294,7 @@ gh release create vX.Y.Z --generate-notes -R esistegalaber/build-bruh-workflows
 
 The repo is public, so any repository can call its workflows and actions; no Actions access setting and no token is
 needed. It holds no secrets, only pinned tools.
+
+## Licence
+
+Apache-2.0, see `LICENSE`.

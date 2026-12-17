@@ -14,6 +14,9 @@ who uses it: `README.md` (the stage catalogue).
 - **Register build never fails its caller:** every problem is a `::warning::` and an empty `build-id`, because a broken
   prod API must not block its own fix. `bruh` is pinned by version and SHA-256 in the stage's `env`; `ci.yml` proves
   the failure paths, only a real release run the success path.
+- **Image fails a publish that can't be pulled anonymously:** the images are public (Cloud Run and the acceptance tests pull
+  without a login). A new package is private at first and must be made public once (Package settings → Change
+  visibility → Public); until then the stage's pull check fails the run, after the push.
 - **Dependabot needs the `directories` glob:** `directory: /` doesn't reach `.github/actions/*`.
 - **Releases:** a tag `vX.Y.Z` on `main`, notes naming each changed stage; while 0.x, a change that breaks a
   stage's inputs bumps the minor. Callers pin the release's commit SHA (`README.md`, "Releasing").
