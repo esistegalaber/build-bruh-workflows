@@ -8,7 +8,7 @@
 # Never fails its caller: no token, a failed download or checksum, a refused request, a bad configuration or an
 # unreachable API each end the job green with one ::warning:: and an empty build-id. A broken prod API must not
 # block the release that fixes it. bruh is pinned by version and SHA-256 here, downloaded anonymously from the
-# public build-bruh-releases; the token only ever lives in the step's env.
+# build-bruh-cli releases; the token only ever lives in the step's env.
 #
 # Called as:
 #   register:
@@ -46,10 +46,10 @@ on:
 
 permissions: {}
 
-# The bruh release to install, set once here (Dependabot doesn't manage it). bruh-linux-amd64 of bruh-v0.9.0.
+# The bruh release to install, set once here (Dependabot doesn't manage it). bruh-linux-amd64 of build-bruh-cli's v0.9.1 (its SHA256SUMS).
 env:
-  BRUH_VERSION: 0.9.0
-  BRUH_SHA256: b69caf741712171eef49f2bb79aeb575a57bbcc95d5a1509f544fc08abfdae12
+  BRUH_VERSION: 0.9.1
+  BRUH_SHA256: 90384df0e6fbcf31cee3a4a952d517b9a20130e5a9ea33b25d0bedd991d6e308
 
 jobs:
   register:
@@ -85,7 +85,7 @@ jobs:
 
           bin="$RUNNER_TEMP/bruh"
           if ! curl -sSfL --retry 2 -o "$bin" \
-            "https://github.com/esistegalaber/build-bruh-releases/releases/download/bruh-v$BRUH_VERSION/bruh-linux-amd64"; then
+            "https://github.com/esistegalaber/build-bruh-cli/releases/download/v$BRUH_VERSION/bruh-linux-amd64"; then
             warn "downloading bruh $BRUH_VERSION failed"
           fi
           if ! echo "$BRUH_SHA256  $bin" | sha256sum -c - > /dev/null; then

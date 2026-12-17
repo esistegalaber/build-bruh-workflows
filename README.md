@@ -14,7 +14,7 @@ Background: [Build every repo's CI from one catalogue of shared, versioned stage
 | [Maven build](#maven-build) | composite action | `.github/actions/maven-build` | API, MCP |
 | [Dependency scan](#dependency-scan) | composite action | `.github/actions/dependency-scan` | API, UI, MCP, CLI |
 | [Coverage gate](#coverage-gate) | composite action | `.github/actions/coverage-gate` | API, UI, MCP, CLI |
-| [Sonar](#sonar) | composite action | `.github/actions/sonar` | API |
+| [Sonar](#sonar) | composite action (Maven or the scan action) | `.github/actions/sonar` | API |
 | [Security](#security) | reusable workflow | `.github/workflows/security.yml` | API, UI, MCP, CLI |
 | [Image](#image) | reusable workflow | `.github/workflows/image.yml` | API, UI, MCP |
 | [Image cleanup](#image-cleanup) | reusable workflow | `.github/workflows/image-cleanup.yml` | API, UI, MCP |
@@ -89,9 +89,18 @@ base..head). Fails under the threshold; the report goes to the run's summary. Ne
 
 ### Sonar
 
-`./mvnw -B sonar:sonar` on the workspace the Maven build left behind (`target/`, the JaCoCo report), so it is a step after
-the Maven build in the same job. The caller's pom holds `sonar-maven-plugin` and the `sonar.*` properties; the stage
-pins no Sonar version. `SONAR_TOKEN` comes from the input, `GITHUB_TOKEN` from the run (pull request decoration).
+The input `scanner` picks how the analysis runs; both read `SONAR_TOKEN` from the input and `GITHUB_TOKEN` from the run
+(pull request decoration).
+
+- **`maven` (default):** `./mvnw -B sonar:sonar` on the workspace the Maven build left behind (`target/`, the JaCoCo
+  report), so it is a step after the Maven build in the same job. The caller's pom holds `sonar-maven-plugin` and the
+  `sonar.*` properties; the stage pins no Sonar version.
+- **`cli`:** SonarSource's scan action (pinned by commit SHA in the stage, bumped by Dependabot), for repos without Maven
+  (Go, npm). The caller's `sonar-project.properties` holds the project key, organisation, sources and coverage paths, as
+  the pom does for `maven`. It is a step after the tests wrote the coverage report; check out with `fetch-depth: 0`
+  so Sonar sees the history.
+
+An unknown `scanner` value fails the step.
 
 **Skips:** the step does nothing, and doesn't fail, on a `refs/tags/v*` run (each tag would become a Sonar branch), with an
 empty `sonar-token` (Dependabot and fork PRs get no secrets) and in a private repo (outside SonarCloud's free plan, so a
@@ -101,11 +110,13 @@ enforced check.
 | Input | Meaning |
 |---|---|
 | `sonar-token` | SonarCloud token, required; may be empty, then the step does nothing |
-| `packages-token` | Token that reads GitHub Packages, for a pom that resolves from there (default `''`) |
+| `scanner` | `maven` or `cli` (default `maven`, so a caller without the input is unchanged) |
+| `packages-token` | Token that reads GitHub Packages, for a pom that resolves from there, `maven` only (default `''`) |
 
 ```yaml
 - uses: esistegalaber/build-bruh-workflows/.github/actions/sonar@<sha> # vX.Y.Z
   with:
+    scanner: cli # only for a repo without Maven; leave it out for Maven
     sonar-token: ${{ secrets.SONAR_TOKEN }}
 ```
 
@@ -196,7 +207,7 @@ re-run is refused and only warns.
 **It never fails its caller.** No token, a failed download or checksum, a refused request (`bruh` exit `1`), a bad
 configuration (`2`) or an unreachable API (`3`) each end the job green with one `::warning::` naming the cause, and
 `build-id` is empty. A broken prod API must not block the release that fixes it. `bruh` is pinned by version and
-SHA-256 in the stage's `env` and downloaded anonymously from build-bruh-releases; the token only lives in the step's
+SHA-256 in the stage's `env` and downloaded anonymously from build-bruh-cli's releases; the token only lives in the step's
 environment and is never printed.
 
 | Input | Meaning |

@@ -1,34 +1,53 @@
-# Stage: Sonar (composite action, a step after the Maven build in the caller's job)
-# Sends the analysis to SonarCloud with the repo's own command, ./mvnw -B sonar:sonar, on the workspace the Maven build
-# stage left behind (target/, the JaCoCo report). The caller's pom holds sonar-maven-plugin and the sonar.*
-# properties, so Dependabot bumps the plugin and this stage pins no Sonar version. Does nothing, and doesn't fail,
-# on a tag run (refs/tags/v*: each tag would become a Sonar branch), with an empty sonar-token (Dependabot and fork
-# PRs get no secrets) and in a private repo (outside SonarCloud's free plan). Sonar's quality gate stays
-# informational; the Coverage gate is the enforced check.
+# Stage: Sonar (composite action, a step after the build in the caller's job)
+# Sends the analysis to SonarCloud with the scanner the caller picks (input scanner: maven, the default, or cli; see
+# its description). Does nothing, and doesn't fail, on a tag run (refs/tags/v*: each tag would become a Sonar branch),
+# with an empty sonar-token (Dependabot and fork PRs get no secrets) and in a private repo (outside SonarCloud's free
+# plan). An unknown scanner value fails the step. Sonar's quality gate stays informational; the Coverage gate is the
+# enforced check.
 #
-# Used as a step, after the Maven build:
+# Used as a step, after the Maven build (or, with scanner: cli, after the tests wrote the coverage report):
 #   - uses: esistegalaber/build-bruh-workflows/.github/actions/sonar@<sha> # vX.Y.Z
 #     with:
+#       scanner: cli # only for a repo without Maven; leave it out for Maven
 #       sonar-token: ${{ secrets.SONAR_TOKEN }}
 name: Sonar
-description: ./mvnw -B sonar:sonar on the build's workspace, skipped on tags, without a token and in private repos
+description: SonarCloud analysis with Maven or SonarSource's scan action, skipped on tags, without a token and in private repos
 
 inputs:
   sonar-token:
     description: SonarCloud token; may be empty, then the step does nothing
     required: true
+  scanner:
+    description: "maven (./mvnw -B sonar:sonar, the pom holds the sonar.* properties) or cli (SonarSource's scan action, pinned by SHA here, with the caller's sonar-project.properties)"
+    default: maven
   packages-token:
-    description: Token that reads GitHub Packages, for a pom that resolves from there; empty when the repo needs none
+    description: Token that reads GitHub Packages, for a pom that resolves from there (scanner maven); empty when the repo needs none
     default: ''
 
 runs:
   using: composite
   steps:
-    - name: Analyse with SonarCloud
-      if: ${{ !startsWith(github.ref, 'refs/tags/v') && inputs.sonar-token != '' && !github.event.repository.private }}
+    - name: Check the scanner
+      if: ${{ inputs.scanner != 'maven' && inputs.scanner != 'cli' }}
+      shell: bash
+      env:
+        SCANNER: ${{ inputs.scanner }}
+      run: |
+        echo "::error::Sonar: unknown scanner '$SCANNER', use maven or cli"
+        exit 1
+
+    - name: Analyse with SonarCloud (Maven)
+      if: ${{ inputs.scanner == 'maven' && !startsWith(github.ref, 'refs/tags/v') && inputs.sonar-token != '' && !github.event.repository.private }}
       shell: bash
       env:
         SONAR_TOKEN: ${{ inputs.sonar-token }}
         GITHUB_TOKEN: ${{ github.token }}
         PACKAGES_TOKEN: ${{ inputs.packages-token }}
       run: ./mvnw -B sonar:sonar
+
+    - name: Analyse with SonarCloud (scan action)
+      if: ${{ inputs.scanner == 'cli' && !startsWith(github.ref, 'refs/tags/v') && inputs.sonar-token != '' && !github.event.repository.private }}
+      uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
+      env:
+        SONAR_TOKEN: ${{ inputs.sonar-token }}
+        GITHUB_TOKEN: ${{ github.token }}
