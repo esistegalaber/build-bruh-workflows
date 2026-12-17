@@ -104,7 +104,7 @@ An unknown `scanner` value fails the step.
 
 **Skips:** the step does nothing, and doesn't fail, on a `refs/tags/v*` run (each tag would become a Sonar branch), with an
 empty `sonar-token` (Dependabot and fork PRs get no secrets) and in a private repo (outside SonarCloud's free plan, so a
-caller can merge the step before it goes public); the same for both scanners. Sonar's quality gate stays informational; the Coverage gate is the
+caller can merge the step before it goes public). Sonar's quality gate stays informational; the Coverage gate is the
 enforced check.
 
 | Input | Meaning |
@@ -116,15 +116,7 @@ enforced check.
 ```yaml
 - uses: esistegalaber/build-bruh-workflows/.github/actions/sonar@<sha> # vX.Y.Z
   with:
-    sonar-token: ${{ secrets.SONAR_TOKEN }}
-```
-
-A repo without Maven (its `sonar-project.properties` next to the workflows):
-
-```yaml
-- uses: esistegalaber/build-bruh-workflows/.github/actions/sonar@<sha> # vX.Y.Z
-  with:
-    scanner: cli
+    scanner: cli # only for a repo without Maven; leave it out for Maven
     sonar-token: ${{ secrets.SONAR_TOKEN }}
 ```
 
