@@ -42,7 +42,7 @@ on:
       licence:
         description: OCI licence label, checked on the built image
         type: string
-        default: AGPL-3.0-only
+        default: MIT
       publish:
         description: Push the image to GHCR after every check passed
         type: boolean

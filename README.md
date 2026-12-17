@@ -150,7 +150,7 @@ the package and the fix. The push has happened, so the image isn't lost; the red
 | `artifact` | Name of the workflow artifact that holds the tested build output, required |
 | `artifact-path` | Where the Dockerfile expects it in the checkout (e.g. `target`, `dist`), required |
 | `description` | OCI description label, required |
-| `licence` | OCI licence label, checked on the built image (default `AGPL-3.0-only`) |
+| `licence` | OCI licence label, checked on the built image (default `MIT`) |
 | `publish` | Push to GHCR (default `false`) |
 
 ```yaml
@@ -297,4 +297,4 @@ needed. It holds no secrets, only pinned tools.
 
 ## Licence
 
-Apache-2.0, see `LICENSE`.
+MIT, see `LICENSE`, from the release after `v0.3.0` on. Releases up to `v0.3.0` were published under Apache-2.0.
