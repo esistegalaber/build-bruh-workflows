@@ -11,15 +11,15 @@ Background: [Build every repo's CI from one catalogue of shared, versioned stage
 
 | Stage | Kind | File | Used by |
 |---|---|---|---|
-| [Maven build](#maven-build) | composite action | `.github/actions/maven-build` | API, MCP, DSL |
-| [Dependency scan](#dependency-scan) | composite action | `.github/actions/dependency-scan` | API, UI, MCP, DSL, CLI |
-| [Coverage gate](#coverage-gate) | composite action | `.github/actions/coverage-gate` | API, UI, MCP, DSL, CLI |
+| [Maven build](#maven-build) | composite action | `.github/actions/maven-build` | API, MCP |
+| [Dependency scan](#dependency-scan) | composite action | `.github/actions/dependency-scan` | API, UI, MCP, CLI |
+| [Coverage gate](#coverage-gate) | composite action | `.github/actions/coverage-gate` | API, UI, MCP, CLI |
 | [Sonar](#sonar) | composite action | `.github/actions/sonar` | API |
-| [Security](#security) | reusable workflow | `.github/workflows/security.yml` | API, UI, MCP, DSL, CLI |
+| [Security](#security) | reusable workflow | `.github/workflows/security.yml` | API, UI, MCP, CLI |
 | [Image](#image) | reusable workflow | `.github/workflows/image.yml` | API, UI, MCP |
 | [Image cleanup](#image-cleanup) | reusable workflow | `.github/workflows/image-cleanup.yml` | API, UI, MCP |
 | [Register build](#register-build) | reusable workflow | `.github/workflows/register-build.yml` | none yet |
-| [Workflow lint](#workflow-lint) | reusable workflow | `.github/workflows/workflow-lint.yml` | API, UI, MCP, DSL, CLI, this repo |
+| [Workflow lint](#workflow-lint) | reusable workflow | `.github/workflows/workflow-lint.yml` | API, UI, MCP, CLI, this repo |
 
 "Used by" is the plan; a repo is listed once it has moved. In the snippets, `<sha>` is the release's full commit SHA and
 `vX.Y.Z` its version (see "Moving to a new version").
@@ -48,7 +48,7 @@ other ref the pom's version stays. No scan: that is the Dependency scan.
 ```yaml
 - uses: esistegalaber/build-bruh-workflows/.github/actions/maven-build@<sha> # vX.Y.Z
   with:
-    packages-token: ${{ secrets.DSL_PACKAGES_TOKEN }}
+    packages-token: ${{ secrets.PACKAGES_TOKEN }}
     artifact: app-jar
 ```
 
