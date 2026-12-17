@@ -14,6 +14,7 @@ Background: [Build every repo's CI from one catalogue of shared, versioned stage
 | [Maven build](#maven-build) | composite action | `.github/actions/maven-build` | API, MCP, DSL |
 | [Dependency scan](#dependency-scan) | composite action | `.github/actions/dependency-scan` | API, UI, MCP, DSL, CLI |
 | [Coverage gate](#coverage-gate) | composite action | `.github/actions/coverage-gate` | API, UI, MCP, DSL, CLI |
+| [Sonar](#sonar) | composite action | `.github/actions/sonar` | API |
 | [Security](#security) | reusable workflow | `.github/workflows/security.yml` | API, UI, MCP, DSL, CLI |
 | [Image](#image) | reusable workflow | `.github/workflows/image.yml` | API, UI, MCP |
 | [Image cleanup](#image-cleanup) | reusable workflow | `.github/workflows/image-cleanup.yml` | API, UI, MCP |
@@ -86,6 +87,28 @@ base..head). Fails under the threshold; the report goes to the run's summary. Ne
     src-roots: src/main/java
 ```
 
+### Sonar
+
+`./mvnw -B sonar:sonar` on the workspace the Maven build left behind (`target/`, the JaCoCo report), so it is a step after
+the Maven build in the same job. The caller's pom holds `sonar-maven-plugin` and the `sonar.*` properties; the stage
+pins no Sonar version. `SONAR_TOKEN` comes from the input, `GITHUB_TOKEN` from the run (pull request decoration).
+
+**Skips:** the step does nothing, and doesn't fail, on a `refs/tags/v*` run (each tag would become a Sonar branch), with an
+empty `sonar-token` (Dependabot and fork PRs get no secrets) and in a private repo (outside SonarCloud's free plan, so a
+caller can merge the step before it goes public). Sonar's quality gate stays informational; the Coverage gate is the
+enforced check.
+
+| Input | Meaning |
+|---|---|
+| `sonar-token` | SonarCloud token, required; may be empty, then the step does nothing |
+| `packages-token` | Token that reads GitHub Packages, for a pom that resolves from there (default `''`) |
+
+```yaml
+- uses: esistegalaber/build-bruh-workflows/.github/actions/sonar@<sha> # vX.Y.Z
+  with:
+    sonar-token: ${{ secrets.SONAR_TOKEN }}
+```
+
 ### Security
 
 Semgrep on the production code, gitleaks on the commits the run covers (the checkout on tags and hand-started
@@ -115,6 +138,12 @@ repo's Dockerfile (which packs the artifact and compiles nothing), scans it with
 root and carries the licence label, and pushes it only with `publish: true`. No smoke test. The caller decides when
 it runs and lists every check job in `needs`, so an image is built only after every check passed. Publishing needs
 `packages: write`, which the calling job must grant.
+
+**Published images are public**: they are pulled without a login. A package that is published for the first time is
+private, so it needs a one-time switch to public (Package settings → Change visibility → Public); that covers all its
+tags. With `publish: true`, the stage checks after the push that the first tag can be pulled without credentials
+(`docker buildx imagetools inspect` with an empty Docker config). If it can't, the run fails with an error that names
+the package and the fix. The push has happened, so the image isn't lost; the red run only flags the setting.
 
 | Input | Meaning |
 |---|---|
@@ -238,37 +267,11 @@ place the script lists; a new tool or a renamed variable needs a new or changed 
 A project repo references a stage by a release's full commit SHA with the version as a comment:
 `uses: esistegalaber/build-bruh-workflows/.github/workflows/image.yml@<sha> # vX.Y.Z`.
 
-- **Dependabot:** the repo's `github-actions` updates open a PR that bumps the SHA and the comment. This repo is private
-  and Dependabot can't read it through the Actions access setting: without a token its `github_actions` run fails with
-  "Failed to request additional scope: 403 … Either the repo doesn't exist, or Dependabot doesn't have access to it" and
-  bumps nothing. Each calling repo gives it a token:
-  1. Create a fine-grained personal access token with resource owner `esistegalaber`, repository access only
-     `build-bruh-workflows`, and the permission Contents: read-only.
-  2. Store it in each calling repo as a **Dependabot** secret (not an Actions secret):
-     `gh secret set BUILD_BRUH_WORKFLOWS_TOKEN --app dependabot -R esistegalaber/<repo>`.
-  3. Add a `git` registry to the repo's `.github/dependabot.yml` and name it on the `github-actions` entry:
-
-     ```yaml
-     registries:
-       github-workflows:
-         type: git
-         url: https://github.com
-         username: x-access-token
-         password: ${{secrets.BUILD_BRUH_WORKFLOWS_TOKEN}}
-
-     updates:
-       - package-ecosystem: github-actions
-         directory: /
-         registries:
-           - github-workflows
-         schedule:
-           interval: weekly
-     ```
-
-  4. **Renewing:** when the token expires the run fails the same way. Create a new token with the same scope and replace
-     the secret in **every** calling repo, then trigger the run (Insights → Dependency graph → Dependabot → Check for
-     updates).
-- **By hand (the fallback, also while a token is missing or expired):** take the SHA of the release's tag (`gh api repos/esistegalaber/build-bruh-workflows/commits/vX.Y.Z --jq .sha`),
+- **Dependabot:** the repo's `github-actions` updates open a PR that bumps the SHA and the comment. This repo is public,
+  so Dependabot reads it like any action: no token, no Dependabot secret and no `git` registry in the calling repo.
+  A caller that still has the `BUILD_BRUH_WORKFLOWS_TOKEN` secret and a `git` registry from the private days can drop
+  both.
+- **By hand (the fallback):** take the SHA of the release's tag (`gh api repos/esistegalaber/build-bruh-workflows/commits/vX.Y.Z --jq .sha`),
   replace the SHA and the `# vX.Y.Z` comment in every `uses:` line of this repo, read the release notes for changed
   inputs, and push a bump commit or a PR.
 
@@ -289,5 +292,9 @@ gh release create vX.Y.Z --generate-notes -R esistegalaber/build-bruh-workflows
 
 ## Access
 
-The repo is private. Its Actions access is opened to the owner's repositories (Settings → Actions → General →
-Access), so the private project repos can call its workflows and actions.
+The repo is public, so any repository can call its workflows and actions; no Actions access setting and no token is
+needed. It holds no secrets, only pinned tools.
+
+## Licence
+
+Apache-2.0, see `LICENSE`.

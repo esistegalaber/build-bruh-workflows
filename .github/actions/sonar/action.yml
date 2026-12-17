@@ -1,0 +1,34 @@
+# Stage: Sonar (composite action, a step after the Maven build in the caller's job)
+# Sends the analysis to SonarCloud with the repo's own command, ./mvnw -B sonar:sonar, on the workspace the Maven build
+# stage left behind (target/, the JaCoCo report). The caller's pom holds sonar-maven-plugin and the sonar.*
+# properties, so Dependabot bumps the plugin and this stage pins no Sonar version. Does nothing, and doesn't fail,
+# on a tag run (refs/tags/v*: each tag would become a Sonar branch), with an empty sonar-token (Dependabot and fork
+# PRs get no secrets) and in a private repo (outside SonarCloud's free plan). Sonar's quality gate stays
+# informational; the Coverage gate is the enforced check.
+#
+# Used as a step, after the Maven build:
+#   - uses: esistegalaber/build-bruh-workflows/.github/actions/sonar@<sha> # vX.Y.Z
+#     with:
+#       sonar-token: ${{ secrets.SONAR_TOKEN }}
+name: Sonar
+description: ./mvnw -B sonar:sonar on the build's workspace, skipped on tags, without a token and in private repos
+
+inputs:
+  sonar-token:
+    description: SonarCloud token; may be empty, then the step does nothing
+    required: true
+  packages-token:
+    description: Token that reads GitHub Packages, for a pom that resolves from there; empty when the repo needs none
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Analyse with SonarCloud
+      if: ${{ !startsWith(github.ref, 'refs/tags/v') && inputs.sonar-token != '' && !github.event.repository.private }}
+      shell: bash
+      env:
+        SONAR_TOKEN: ${{ inputs.sonar-token }}
+        GITHUB_TOKEN: ${{ github.token }}
+        DSL_PACKAGES_TOKEN: ${{ inputs.packages-token }}
+      run: ./mvnw -B sonar:sonar
